@@ -1,7 +1,0 @@
-name: Kuma
-services:
-  kuma:
-    type: KumaMesh
-    namespace: kuma
-    version: #will be inserted dynamically
-      

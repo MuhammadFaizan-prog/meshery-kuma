@@ -39,16 +39,38 @@ jobs:
         with:
           repository: kumahq/kuma
           excludes: prerelease, draft
-      - name: Change service mesh version in patternfile
-        run: | 
-           
-           yq e -i '.services.kuma.version="${{ steps.gettag.outputs.release }}"' ./.github/install/deploy.yaml 
-           cat ./.github/install/deploy.yaml
+      - name: Render the Kuma design
+        env:
+          VERSION: ${{ steps.gettag.outputs.release }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # The chart's kuma-patch-ns hook labels the namespace; helm template
+          # skips hooks, so create the namespace with that label here.
+          cat > kuma.yaml <<'EOF'
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: kuma
+            labels:
+              kuma.io/sidecar-injection: "false"
+          EOF
+          echo "---" >> kuma.yaml
+          helm repo add kuma https://kumahq.github.io/charts
+          helm template kuma kuma/kuma --version "${VERSION#v}" \
+            --namespace kuma --include-crds >> kuma.yaml
+          # Leave out the Helm hook resources (CRD install, namespace patch
+          # and pre-delete Jobs, with their RBAC); the CRDs are already in
+          # the rendered output.
+          yq -N -o=json -I=0 'select(. != null and .metadata.annotations."helm.sh/hook" == null)' kuma.yaml |
+            python3 .github/scripts/build_design.py kuma kuma-control-plane > deploy.json
+          jq '{name, schemaVersion, components: [.components[] | "\(.component.kind)/\(.displayName)"]}' deploy.json
       - name: Uploading file
         uses: actions/upload-artifact@v4
         with:
           name: patternfile
-          path: ./.github/install/deploy.yaml 
+          path: deploy.json
+          if-no-files-found: error
 
   TestKuma:
     needs: SetPatternfile
@@ -60,7 +82,7 @@ jobs:
       deployment_url: https://raw.githubusercontent.com/meshery/meshery/master/install/deployment_yamls/k8s/meshery-kuma-deployment.yaml
       service_url: https://raw.githubusercontent.com/meshery/meshery/master/install/deployment_yamls/k8s/meshery-kuma-service.yaml
       adapter_name: kuma
-      patternfile_name: deploy.yaml
+      patternfile_name: deploy.json
       provider: Local
       k8s_version: v1.20.1
       sm_version: ${{ needs.SetPatternfile.outputs.sm_version }}
