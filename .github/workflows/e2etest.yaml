@@ -74,7 +74,7 @@ jobs:
 
   TestKuma:
     needs: SetPatternfile
-    uses: meshery/meshery/.github/workflows/test_adaptersv2.yaml@master
+    uses: meshery/meshery/.github/workflows/test_adaptersv2.yaml@b38feee4043a5fbdce2a909b6922bdf1276a3be8
     with:
       expected_resources: kuma-control-plane
       expected_resources_types: pod
