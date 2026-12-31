@@ -59,8 +59,14 @@ func (kuma *Kuma) ApplyOperation(ctx context.Context, opReq adapter.OperationReq
 	switch opReq.OperationName {
 	case internalconfig.KumaOperation:
 		go func(hh *Kuma, ee *meshes.EventsResponse) {
-			version := string(operations[opReq.OperationName].Versions[0])
-			stat, err := hh.installKuma(opReq.IsDeleteOperation, false, opReq.Namespace, version, kubeconfigs)
+			stat := status.Installing
+			if opReq.IsDeleteOperation {
+				stat = status.Removing
+			}
+			version, err := kumaVersion(operations)
+			if err == nil {
+				stat, err = hh.installKuma(opReq.IsDeleteOperation, false, opReq.Namespace, version, kubeconfigs)
+			}
 			if err != nil {
 				summary := fmt.Sprintf("Error while %s Kuma service mesh", stat)
 				hh.streamErr(summary, ee, err)
@@ -178,6 +184,16 @@ func (kuma *Kuma) ProcessOAM(ctx context.Context, oamReq adapter.OAMRequest) (st
 	}
 
 	return msg1 + "\n" + msg2, nil
+}
+
+// kumaVersion returns the Kuma version to install. The list is empty when the
+// adapter could not read the releases from GitHub at startup.
+func kumaVersion(operations adapter.Operations) (string, error) {
+	op := operations[internalconfig.KumaOperation]
+	if op == nil || len(op.Versions) == 0 {
+		return "", ErrFetchKumaVersions()
+	}
+	return string(op.Versions[0]), nil
 }
 
 func (kuma *Kuma) streamErr(summary string, e *meshes.EventsResponse, err error) {
